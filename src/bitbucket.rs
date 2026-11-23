@@ -6,8 +6,10 @@ use serde_json::{Value, json};
 use std::{env, net::IpAddr, time::Duration};
 use url::Url;
 
+mod cursors;
 mod file_review;
 mod repositories;
+mod snippets;
 
 const MAX_BODY: usize = 1_000_000;
 const MAX_DIFF: usize = 500_000;
@@ -114,7 +116,8 @@ impl Config {
 pub struct Bitbucket {
     config: Config,
     http: reqwest::Client,
-    cursors: repositories::CursorRegistry,
+    cursors: cursors::CursorRegistry<repositories::RepositoryCursor>,
+    snippet_cursors: cursors::CursorRegistry<snippets::SnippetCursor>,
 }
 impl Bitbucket {
     pub fn new(config: Config) -> Result<Self, String> {
@@ -134,7 +137,8 @@ impl Bitbucket {
         Ok(Self {
             config,
             http,
-            cursors: repositories::CursorRegistry::new(),
+            cursors: cursors::CursorRegistry::new("r"),
+            snippet_cursors: cursors::CursorRegistry::new("s"),
         })
     }
     pub fn sanitize<T: serde::Serialize>(&self, value: T) -> Value {

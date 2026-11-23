@@ -245,6 +245,11 @@ async fn every_schema_and_route_uses_only_the_configured_workspace() {
         "approve_pull_request",
         "withdraw_pull_request_approval",
         "get_pull_request_approvals",
+        "list_snippets",
+        "get_snippet",
+        "get_snippet_file",
+        "create_snippet",
+        "update_snippet",
     ];
     assert_eq!(tools.len(), names.len());
     for name in names {
@@ -262,6 +267,26 @@ async fn every_schema_and_route_uses_only_the_configured_workspace() {
                 .collect();
             properties.sort_unstable();
             assert_eq!(properties, ["page", "pagelen", "query"]);
+        }
+        let expected = match name {
+            "list_snippets" => Some(vec!["page", "role"]),
+            "get_snippet" => Some(vec!["snippet_id"]),
+            "get_snippet_file" => Some(vec!["path", "revision", "snippet_id"]),
+            "create_snippet" => Some(vec!["files", "title"]),
+            "update_snippet" => Some(vec!["files", "revision", "snippet_id", "title"]),
+            _ => None,
+        };
+        if let Some(mut expected) = expected {
+            let mut actual: Vec<_> = tool["inputSchema"]["properties"]
+                .as_object()
+                .unwrap()
+                .keys()
+                .map(String::as_str)
+                .collect();
+            expected.sort_unstable();
+            actual.sort_unstable();
+            assert_eq!(actual, expected, "unexpected input contract for {name}");
+            assert_eq!(tool["inputSchema"]["additionalProperties"], false);
         }
     }
     let arguments = [
@@ -323,9 +348,24 @@ async fn every_schema_and_route_uses_only_the_configured_workspace() {
             "legacy workspace argument was accepted by {name}: {response}"
         );
     }
+    for (index, (name, args)) in [
+        ("list_snippets", json!({"workspace":"other"})),
+        ("get_snippet", json!({"snippet_id":"opaque","revision":"0123456789012345678901234567890123456789"})),
+        ("get_snippet_file", json!({"snippet_id":"opaque","path":"readme.txt","url":"https://example.invalid/"})),
+        ("create_snippet", json!({"title":"example","files":[{"name":"readme.txt","content":"text","extra":true}]})),
+        ("update_snippet", json!({"snippet_id":"opaque","title":"example","is_private":false})),
+    ].into_iter().enumerate() {
+        let response = harness
+            .call(60 + index as u64, "tools/call", json!({"name":name,"arguments":args}))
+            .await;
+        assert!(
+            response.get("error").is_some() || response["result"]["isError"] == true,
+            "unexpected argument was accepted by {name}: {response}"
+        );
+    }
     assert!(
         seen.0.lock().unwrap().is_empty(),
-        "legacy input reached HTTP"
+        "invalid input reached HTTP"
     );
     for (index, (name, args)) in arguments.iter().enumerate() {
         let response = harness
@@ -451,6 +491,11 @@ async fn spawned_stdio_handshake_and_calls_are_id_correlated_and_semantically_ch
         "approve_pull_request",
         "withdraw_pull_request_approval",
         "get_pull_request_approvals",
+        "list_snippets",
+        "get_snippet",
+        "get_snippet_file",
+        "create_snippet",
+        "update_snippet",
     ] {
         assert!(names.contains(&name), "missing {name}");
     }

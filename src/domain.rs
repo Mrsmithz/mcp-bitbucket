@@ -147,6 +147,75 @@ pub struct PullRequestFileDiff {
 }
 #[derive(Clone, Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub struct ListSnippetsInput {
+    pub page: Option<String>,
+    pub role: Option<SnippetRole>,
+}
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum SnippetRole {
+    Owner,
+    Contributor,
+    Member,
+}
+#[derive(Clone, Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GetSnippetInput {
+    pub snippet_id: String,
+}
+#[derive(Clone, Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GetSnippetFileInput {
+    pub snippet_id: String,
+    pub path: String,
+    pub revision: Option<String>,
+}
+#[derive(Clone, Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SnippetFileInput {
+    pub name: String,
+    pub content: String,
+}
+#[derive(Clone, Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CreateSnippetInput {
+    pub title: String,
+    pub files: Vec<SnippetFileInput>,
+}
+#[derive(Clone, Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UpdateSnippetInput {
+    pub snippet_id: String,
+    pub revision: Option<String>,
+    pub title: Option<String>,
+    pub files: Option<Vec<SnippetFileInput>>,
+}
+#[derive(Clone, Debug, Serialize)]
+pub struct SnippetFile {
+    pub name: String,
+}
+#[derive(Clone, Debug, Serialize)]
+pub struct Snippet {
+    pub id: String,
+    pub title: Option<String>,
+    pub is_private: bool,
+    pub files: Vec<SnippetFile>,
+    pub revision: Option<String>,
+}
+#[derive(Clone, Debug, Serialize)]
+pub struct CreatedSnippet {
+    pub id: String,
+}
+#[derive(Clone, Debug, Serialize)]
+pub struct SnippetFileContent {
+    pub snippet_id: String,
+    pub path: String,
+    pub revision: String,
+    pub content: String,
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ListCommentsInput {
     pub repo_slug: String,
     pub pull_request_id: u64,

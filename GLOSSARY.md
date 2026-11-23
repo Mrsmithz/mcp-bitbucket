@@ -1,6 +1,6 @@
 # Bitbucket repository and pull request workflow
 
-This context covers repository discovery, pull requests, and review decisions in Bitbucket Cloud.
+This context covers repository discovery, pull requests, review decisions, and snippets in Bitbucket Cloud.
 
 ## Language
 
@@ -71,3 +71,15 @@ _Avoid_: New thread when referring to a response in an existing thread
 **Merge readiness**:
 Whether a pull request meets the conditions required for a merge.
 _Avoid_: Approval when referring to all merge conditions
+
+**Snippet**:
+A Bitbucket-hosted collection of named files, metadata, and a revision history; this server creates and updates private snippets only.
+_Avoid_: Repository, gist
+
+**Snippet URL ID**:
+The opaque identifier used in Bitbucket snippet API URLs, obtained from a validated snippet self link.
+_Avoid_: Numeric snippet ID, browser URL
+
+**Snippet revision**:
+The 40-character hexadecimal SHA associated with the snippet's file self links; updates use it to prevent overwriting a changed revision.
+_Avoid_: Latest version when no unambiguous SHA is available

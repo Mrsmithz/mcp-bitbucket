@@ -26,6 +26,7 @@ TOOLS = {
     "list_pull_request_comments", "create_pull_request",
     "create_pull_request_comment", "approve_pull_request",
     "withdraw_pull_request_approval", "get_pull_request_approvals",
+    "list_snippets", "get_snippet", "get_snippet_file", "create_snippet", "update_snippet",
 }
 TARGET = {"repo_slug": "demo", "pull_request_id": 42}
 PR_PATH = ROOT + "/repositories/acme/demo/pullrequests"
@@ -81,7 +82,11 @@ class Fixture(BaseHTTPRequestHandler):
 
     def _record(self, method):
         length = int(self.headers.get("Content-Length", "0"))
-        body = json.loads(self.rfile.read(length)) if length else None
+        raw_body = self.rfile.read(length) if length else b""
+        if self.headers.get("Content-Type", "").startswith("application/json"):
+            body = json.loads(raw_body) if raw_body else None
+        else:
+            body = raw_body.decode("latin-1") if raw_body else None
         type(self).requests.append((method, self.path, self.headers.get("Authorization") == AUTH, body))
         return body
 
@@ -103,6 +108,23 @@ class Fixture(BaseHTTPRequestHandler):
                 "is_private": True,
                 "links": {"html": {"href": "https://bitbucket.org/acme/demo"}},
             }]})
+        elif path == ROOT + "/snippets/acme":
+            payload = {"values": []}
+            if self.path == path + "?role=owner":
+                payload["next"] = f"http://{self.headers['Host']}{path}?after=upstream%2Bstate"
+            self._send_json(200, payload)
+        elif path == ROOT + "/snippets/acme/opaque-id":
+            href = f"http://{self.headers['Host']}{path}"
+            self._send_json(200, {"title": "Smoke snippet", "is_private": True,
+                "links": {"self": {"href": href}},
+                "files": {"readme.txt": {"links": {"self": {"href": href + "/0123456789012345678901234567890123456789/files/readme.txt"}}}}})
+        elif path == ROOT + "/snippets/acme/opaque-id/0123456789012345678901234567890123456789/files/readme.txt":
+            body = b"snippet text"
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
         elif path == PR_PATH:
             self._send_json(200, {"values": [PR], "pagelen": 1})
         elif path == pr_root + "42":
@@ -152,7 +174,12 @@ class Fixture(BaseHTTPRequestHandler):
 
     def do_POST(self):
         body = self._record("POST")
-        if self.path == APPROVE_PATH:
+        if self.path == ROOT + "/snippets/acme":
+            self.send_response(201)
+            self.send_header("Location", ROOT + "/snippets/acme/created-id")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+        elif self.path == APPROVE_PATH:
             self.connection.shutdown(socket.SHUT_RDWR)
             self.connection.close()
         elif self.path == PR_PATH:
@@ -166,6 +193,17 @@ class Fixture(BaseHTTPRequestHandler):
             self._send_json(200, {"type": "participant", "user": BOB, "role": "REVIEWER",
                                   "approved": True, "state": "approved",
                                   TOKEN: "fixture-only-untrusted-value", "future_field": "ignored"})
+        else:
+            self._send_json(404, {"error": {"message": "unexpected local fixture request"}})
+
+    def do_PUT(self):
+        self._record("PUT")
+        path = self.path.split("?", 1)[0]
+        if path == ROOT + "/snippets/acme/opaque-id":
+            href = f"http://{self.headers['Host']}{path}"
+            self._send_json(200, {"title": "Updated snippet", "is_private": True,
+                "links": {"self": {"href": href}},
+                "files": {"readme.txt": {"links": {"self": {"href": href + "/0123456789012345678901234567890123456789/files/readme.txt"}}}}})
         else:
             self._send_json(404, {"error": {"message": "unexpected local fixture request"}})
 
@@ -403,7 +441,8 @@ def verify_mutation_requests(requests):
 
 
 def verify_workflow_requests(requests):
-    writes = [entry for entry in requests if entry[0] in {"POST", "DELETE"}]
+    writes = [entry for entry in requests if entry[0] in {"POST", "DELETE"}
+              and not entry[1].startswith(ROOT + "/snippets/") ]
     expected = [
         ("POST", PR_PATH, {
             "title": "Smoke-created PR", "source": {"branch": {"name": "feature/smoke"}},
@@ -423,6 +462,18 @@ def verify_workflow_requests(requests):
     assert [(method, path, body) for method, path, _, body in writes] == expected, (
         "workflow used an unexpected write path, payload, or retry")
     assert all(valid_auth for _, _, valid_auth, _ in writes), "workflow write omitted Basic authentication"
+    snippet_create = [entry for entry in requests if entry[0] == "POST" and entry[1].split("?", 1)[0] == ROOT + "/snippets/acme"]
+    snippet_update = [entry for entry in requests if entry[0] == "PUT" and entry[1].split("?", 1)[0] == ROOT + "/snippets/acme/opaque-id"]
+    if snippet_create or snippet_update:
+        assert len(snippet_create) == 1 and snippet_create[0][2]
+        multipart = snippet_create[0][3]
+        delimiter = multipart.split("\r\n", 1)[0]
+        assert delimiter.startswith("--") and 2 < len(delimiter) <= 72
+        assert multipart.endswith(delimiter + "--\r\n")
+        assert 'name="is_private"\r\n\r\ntrue' in multipart
+        assert 'name="file"; filename="readme.txt"' in multipart
+        assert len(snippet_update) == 1 and snippet_update[0][2]
+        assert snippet_update[0][3] == {"title": "Updated snippet"}
     reads = [(method, path.split("?", 1)[0]) for method, path, _, _ in requests if method == "GET"]
     expected_reads = {("GET", PR_PATH), ("GET", PR_PATH + "/42"),
                       ("GET", COMMENTS_PATH), ("GET", PR_PATH + "/42/diff"),
@@ -481,6 +532,24 @@ def main():
             ROOT + "/repositories/acme?pagelen=50"), "search sent query modifiers or multiple pages"
         approvals = structured_data(call_tool("get_pull_request_approvals", TARGET))
         verify_approval_report(approvals)
+        first = structured_data(call_tool("list_snippets", {"role": "owner"}))
+        cursor = first["next_page"]
+        assert isinstance(cursor, str) and "upstream" not in cursor and "/" not in cursor
+        next_page = structured_data(call_tool("list_snippets", {"page": cursor}))
+        assert next_page.get("next_page") is None
+        snippet_pages = [(path, auth) for method, path, auth, _ in Fixture.requests
+                         if method == "GET" and path.startswith(ROOT + "/snippets/acme?")]
+        assert snippet_pages == [(ROOT + "/snippets/acme?role=owner", True),
+                                 (ROOT + "/snippets/acme?after=upstream%2Bstate&role=owner", True)]
+        snippet = structured_data(call_tool("get_snippet", {"snippet_id": "opaque-id"}))
+        assert snippet["is_private"] is True
+        snippet_file = structured_data(call_tool("get_snippet_file", {
+            "snippet_id": "opaque-id", "path": "readme.txt"}))
+        assert snippet_file["content"] == "snippet text"
+        created_snippet = structured_data(call_tool("create_snippet", {
+            "title": "Smoke snippet", "files": [{"name": "readme.txt", "content": "body"}]}))
+        assert created_snippet == {"id": "created-id"}
+        call_tool("update_snippet", {"snippet_id": "opaque-id", "title": "Updated snippet"})
         call_tool("list_pull_requests", {"repo_slug": "demo"})
         call_tool("get_pull_request", TARGET)
         files = structured_data(call_tool("list_pull_request_files", {**TARGET, "pagelen": 25}))
@@ -547,7 +616,7 @@ def main():
                 errors.append(error)
     if errors:
         raise errors[0]
-    print("PASS: all twelve tools, repository search, per-file filtering, PR/comment writes, approval identities, API auth/prefix, safe redirects, no retry")
+    print("PASS: all seventeen tools, snippets, repository search, per-file filtering, PR/comment writes, approval identities, API auth/prefix, safe redirects, no retry")
 
 
 if __name__ == "__main__":

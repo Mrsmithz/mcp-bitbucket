@@ -131,6 +131,48 @@ impl BitbucketServer {
         )
     }
     #[tool(
+        description = "List snippets in the configured workspace. The optional owner, contributor, or member role filter is retained across opaque pagination tokens."
+    )]
+    async fn list_snippets(
+        &self,
+        Parameters(input): Parameters<ListSnippetsInput>,
+    ) -> CallToolResult {
+        output(&self.api, self.api.list_snippets(input).await)
+    }
+    #[tool(
+        description = "Read snippet metadata, privacy, filenames, and an unambiguous current file revision when available."
+    )]
+    async fn get_snippet(&self, Parameters(input): Parameters<GetSnippetInput>) -> CallToolResult {
+        output(&self.api, self.api.get_snippet(input).await)
+    }
+    #[tool(
+        description = "Read one exact relative UTF-8 file path. Without a revision, require the file in current metadata; an explicit 40-character SHA reads that revision directly."
+    )]
+    async fn get_snippet_file(
+        &self,
+        Parameters(input): Parameters<GetSnippetFileInput>,
+    ) -> CallToolResult {
+        output(&self.api, self.api.get_snippet_file(input).await)
+    }
+    #[tool(
+        description = "Create a private snippet with one or more named text files and return only its opaque ID."
+    )]
+    async fn create_snippet(
+        &self,
+        Parameters(input): Parameters<CreateSnippetInput>,
+    ) -> CallToolResult {
+        output(&self.api, self.api.create_snippet(input).await)
+    }
+    #[tool(
+        description = "Update a private snippet title and/or add or replace named files. File updates require its current revision; omitted files are preserved."
+    )]
+    async fn update_snippet(
+        &self,
+        Parameters(input): Parameters<UpdateSnippetInput>,
+    ) -> CallToolResult {
+        output(&self.api, self.api.update_snippet(input).await)
+    }
+    #[tool(
         description = "Report the current approval count and approved participant identities. This is not a merge-readiness check."
     )]
     async fn get_pull_request_approvals(

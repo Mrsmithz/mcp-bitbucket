@@ -24,6 +24,7 @@ TOOLS = {
     "get_pull_request_diff", "list_pull_request_files", "get_pull_request_file_diff",
     "list_pull_request_comments", "create_pull_request", "create_pull_request_comment",
     "approve_pull_request", "withdraw_pull_request_approval", "get_pull_request_approvals",
+    "list_snippets", "get_snippet", "get_snippet_file", "create_snippet", "update_snippet",
 }
 LITERAL_NAME = r'Release "A\B" [tool]+'
 LITERAL_QUERY = r'"a\b" [TOOL]+'
@@ -243,7 +244,7 @@ def main():
             server_thread.join(timeout=3)
             assert not server_thread.is_alive(), "HTTPS fixture thread did not stop"
     print(
-        "PASS: 12-tool stdio schema, literal search/cursors, TLS verify/opt-out, shared-client old tool; "
+        "PASS: 17-tool stdio schema, literal search/cursors, TLS verify/opt-out, shared-client old tool; "
         f"self-signed TLS raw TCP attempts: default={verified_attempts[0]}, explicit_true={verified_attempts[1]}, "
         f"explicit_false={server.raw_accepts - before_insecure}; verified HTTP requests=0, "
         f"insecure authenticated HTTP requests={len(requests)}"

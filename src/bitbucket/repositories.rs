@@ -2,86 +2,18 @@ use super::{Bitbucket, Config, RequestKind};
 use crate::domain::{Page, Repository, SearchRepositoriesInput, ToolError, validate_segment};
 use reqwest::{Method, Response, header};
 use serde::Deserialize;
-use std::{
-    collections::{HashMap, VecDeque},
-    sync::{
-        Arc, Mutex,
-        atomic::{AtomicU64, Ordering},
-    },
-    time::{SystemTime, UNIX_EPOCH},
-};
+use std::collections::HashMap;
 use url::Url;
 
 const MAX_QUERY_BYTES: usize = 256;
 const MAX_CURSOR_BYTES: usize = 64;
 const MAX_UPSTREAM_PAGE: usize = 50;
-const MAX_RETAINED_CURSORS: usize = 256;
-static NEXT_NAMESPACE: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Clone)]
-pub(super) struct CursorRegistry(Arc<Mutex<CursorState>>);
-
-struct CursorState {
-    namespace: String,
-    next_id: u64,
-    entries: HashMap<String, Cursor>,
-    order: VecDeque<String>,
-}
-
-#[derive(Clone)]
-struct Cursor {
+pub(super) struct RepositoryCursor {
     query: String,
     pagelen: u8,
     next: Url,
-}
-
-impl CursorRegistry {
-    pub(super) fn new() -> Self {
-        Self(Arc::new(Mutex::new(CursorState {
-            namespace: format!(
-                "{:x}-{:x}-{:x}",
-                std::process::id(),
-                SystemTime::now()
-                    .duration_since(UNIX_EPOCH)
-                    .unwrap_or_default()
-                    .as_nanos(),
-                NEXT_NAMESPACE.fetch_add(1, Ordering::Relaxed),
-            ),
-            next_id: 1,
-            entries: HashMap::new(),
-            order: VecDeque::new(),
-        })))
-    }
-
-    fn insert(&self, query: String, pagelen: u8, next: Url) -> String {
-        let mut state = self.0.lock().expect("repository cursor lock poisoned");
-        let token = format!("r{}-{:x}", state.namespace, state.next_id);
-        state.next_id = state.next_id.wrapping_add(1);
-        if state.entries.len() == MAX_RETAINED_CURSORS
-            && let Some(oldest) = state.order.pop_front()
-        {
-            state.entries.remove(&oldest);
-        }
-        state.order.push_back(token.clone());
-        state.entries.insert(
-            token.clone(),
-            Cursor {
-                query,
-                pagelen,
-                next,
-            },
-        );
-        token
-    }
-
-    fn get(&self, token: &str) -> Option<Cursor> {
-        self.0
-            .lock()
-            .expect("repository cursor lock poisoned")
-            .entries
-            .get(token)
-            .cloned()
-    }
 }
 
 #[derive(Deserialize)]
@@ -186,7 +118,15 @@ impl Bitbucket {
                 values.push(repository);
             }
         }
-        let next_page = next.map(|next| self.cursors.insert(query, pagelen, next));
+        let next_page = next
+            .map(|next| {
+                self.cursors.insert(RepositoryCursor {
+                    query,
+                    pagelen,
+                    next,
+                })
+            })
+            .transpose()?;
         Ok(Page {
             values,
             next_page,
@@ -421,25 +361,5 @@ mod tests {
         .unwrap()
         .into_domain(&config);
         assert!(wrong_workspace_metadata.is_err());
-    }
-
-    #[test]
-    fn cursor_registry_replays_without_consuming_and_evicts_oldest_at_bound() {
-        let registry = CursorRegistry::new();
-        let next = Url::parse(
-            "https://api.bitbucket.org/2.0/repositories/workspace?pagelen=1&page=opaque",
-        )
-        .unwrap();
-        let first = registry.insert("q".into(), 1, next.clone());
-        assert_eq!(registry.get(&first).unwrap().next, next);
-        assert_eq!(registry.get(&first).unwrap().next, next);
-        for _ in 0..MAX_RETAINED_CURSORS {
-            registry.insert("q".into(), 1, next.clone());
-        }
-        assert!(registry.get(&first).is_none());
-        assert_eq!(
-            registry.0.lock().unwrap().entries.len(),
-            MAX_RETAINED_CURSORS
-        );
     }
 }
